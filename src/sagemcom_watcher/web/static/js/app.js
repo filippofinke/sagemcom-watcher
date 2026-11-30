@@ -10,9 +10,18 @@ import {
   saveComparisonState,
   loadConstantsState,
   saveConstantsState,
+  loadViewState,
+  saveViewState,
 } from "./state.js";
 import {
+  initDashboard,
+  renderDashboard,
+  updateHeaderInfo,
+  destroyDashboardCharts,
+} from "./dashboard.js";
+import {
   debounce,
+  escapeHtml,
   getStarredColor,
   getStarIconSVG,
   toLocalDateTimeString,
@@ -48,7 +57,7 @@ export function toggleStarKey(key) {
 
   updateStarIconsFor(key);
   updateModalRowStarIcon(key);
-  updateComparisonDashboard();
+  if (state.activeView === "explorer") updateComparisonDashboard();
 }
 
 export function updateStarIconsFor(key) {
@@ -167,14 +176,14 @@ export function renderStarredGrid() {
       <div class="chart-header">
         <div class="chart-title-wrapper">
           <span class="chart-category">${meta.category}</span>
-          <span class="chart-title" title="${key}">${cleanTitle}</span>
+          <span class="chart-title" title="${escapeHtml(key)}">${escapeHtml(cleanTitle)}</span>
         </div>
         <div class="chart-actions">
-          <button class="star-btn starred" data-key="${key}" title="Unstar metric">
+          <button class="star-btn starred" data-key="${escapeHtml(key)}" title="Unstar metric">
             ${getStarIconSVG(true)}
           </button>
-          <div class="chart-value-badge" title="${meta.latestValue}">
-            ${formatDisplayValue(meta.latestValue, meta.type)}
+          <div class="chart-value-badge" title="${escapeHtml(meta.latestValue)}">
+            ${escapeHtml(formatDisplayValue(meta.latestValue, meta.type))}
           </div>
         </div>
       </div>
@@ -339,7 +348,7 @@ function renderChartsGrid() {
         <div class="chart-header">
           <div class="chart-title-wrapper">
             <span class="chart-category">${meta.category}</span>
-            <span class="chart-title" title="${key}">${highlightText(
+            <span class="chart-title" title="${escapeHtml(key)}">${highlightText(
         cleanTitle,
         state.searchQuery
       )}</span>
@@ -347,13 +356,13 @@ function renderChartsGrid() {
           <div class="chart-actions">
             <button class="star-btn ${
               isStarred ? "starred" : ""
-            }" data-key="${key}" title="${
+            }" data-key="${escapeHtml(key)}" title="${
         isStarred ? "Unstar metric" : "Star metric"
       }">
               ${getStarIconSVG(isStarred)}
             </button>
-            <div class="chart-value-badge" title="${meta.latestValue}">
-              ${formatDisplayValue(meta.latestValue, meta.type)}
+            <div class="chart-value-badge" title="${escapeHtml(meta.latestValue)}">
+              ${escapeHtml(formatDisplayValue(meta.latestValue, meta.type))}
             </div>
           </div>
         </div>
@@ -669,10 +678,10 @@ function updateModalVirtualList() {
     row.innerHTML = `
       <button class="row-star-btn ${
         isStarred ? "starred" : ""
-      }" data-key="${rowData.key}" title="${isStarred ? "Unstar metric" : "Star metric"}">
+      }" data-key="${escapeHtml(rowData.key)}" title="${isStarred ? "Unstar metric" : "Star metric"}">
         ${getStarIconSVG(isStarred)}
       </button>
-      <span class="json-key" style="margin-left: 0.25rem;">${rowData.key}:</span>
+      <span class="json-key" style="margin-left: 0.25rem;">${escapeHtml(rowData.key)}:</span>
       <span class="json-val">${highlightText(String(rowData.val), searchVal)}</span>
     `;
 
@@ -695,17 +704,17 @@ function updateModalVirtualList() {
   }
 }
 
+let rangeVersion = 0;
+
 async function fetchHistoryData() {
   if (state.isFetching) return;
   state.isFetching = true;
+  const version = rangeVersion;
 
   let url = "/api/history";
   const params = new URLSearchParams();
 
-  const selectEl = document.getElementById("time-range-select");
-  const selectVal = selectEl ? selectEl.value : "";
-
-  if (selectVal === "range") {
+  if (state.timeRangeMode === "range") {
     const startInput = document.getElementById("range-start");
     const endInput = document.getElementById("range-end");
     if (startInput && startInput.value) {
@@ -727,14 +736,24 @@ async function fetchHistoryData() {
     const res = await fetch(url);
     if (!res.ok) throw new Error("API error");
     const data = await res.json();
+    // The period changed while this request was in flight: drop the stale answer.
+    if (version !== rangeVersion) return;
     state.lastRefreshTime = new Date();
+    state.apiError = false;
+    state.hasFetched = true;
     if (data && data.history) {
       processHistoryData(data);
     }
   } catch (e) {
     console.error("Fetch error:", e);
+    state.apiError = true;
+    if (state.activeView === "overview" && !state.rawHistory.length) {
+      renderDashboard();
+    }
   } finally {
     state.isFetching = false;
+    updateStatusPill();
+    if (version !== rangeVersion) fetchHistoryData();
   }
 }
 
@@ -806,14 +825,99 @@ function processHistoryData(optimizedData) {
   if (lastTimestamp) {
     state.lastPollTime = new Date(lastTimestamp);
   }
+  state.pollIntervalMs = estimatePollInterval(timestamps);
 
   renderStats(timestamps);
-  renderChartsGrid();
-  updateComparisonDashboard();
+  updateHeaderInfo();
+  renderActiveView();
 
   if (state.activeModalIndex !== null) {
     renderModalData(state.activeModalIndex);
   }
+}
+
+// Median spacing of the most recent points: robust to gaps (router offline, restarts).
+function estimatePollInterval(timestamps) {
+  const recent = timestamps.slice(-21).map((t) => new Date(t).getTime());
+  const deltas = [];
+  for (let i = 1; i < recent.length; i++) {
+    const d = recent[i] - recent[i - 1];
+    if (d > 0) deltas.push(d);
+  }
+  if (!deltas.length) return state.pollIntervalMs;
+  deltas.sort((a, b) => a - b);
+  return deltas[Math.floor(deltas.length / 2)];
+}
+
+function renderActiveView() {
+  if (state.activeView === "overview") {
+    renderDashboard();
+  } else if (state.hasFetched) {
+    renderChartsGrid();
+    updateComparisonDashboard();
+  }
+}
+
+function setView(view, { persist = true } = {}) {
+  state.activeView = view;
+  document.querySelectorAll("#view-tabs .tab").forEach((tab) => {
+    const active = tab.dataset.view === view;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  document.getElementById("view-overview").hidden = view !== "overview";
+  document.getElementById("view-explorer").hidden = view !== "explorer";
+  document.getElementById("export-btn").hidden = view !== "explorer";
+  if (persist) {
+    saveViewState();
+    history.replaceState(null, "", `#${view}`);
+  }
+  renderActiveView();
+}
+
+const STATUS_LABELS = {
+  loading: "Connecting…",
+  ok: "Live",
+  warn: "Delayed",
+  bad: "No recent data",
+  error: "API unreachable",
+  fixed: "Fixed period",
+};
+
+function computeStatus() {
+  if (state.apiError) return "error";
+  // An explicit end date freezes the window, so poll freshness is meaningless.
+  const endInput = document.getElementById("range-end");
+  if (state.timeRangeMode === "range" && endInput && endInput.value) return "fixed";
+  if (!state.lastPollTime) return state.hasFetched ? "bad" : "loading";
+  const age = Date.now() - state.lastPollTime.getTime();
+  const interval = Math.max(state.pollIntervalMs, 1000);
+  if (age <= interval * 2.5 + 15000) return "ok";
+  if (age <= interval * 10) return "warn";
+  return "bad";
+}
+
+function updateStatusPill() {
+  const pill = document.getElementById("status-pill");
+  const text = document.getElementById("status-text");
+  if (!pill || !text) return;
+  const status = computeStatus();
+  pill.dataset.state = status;
+  let label = STATUS_LABELS[status];
+  if (["ok", "warn", "bad"].includes(status) && state.lastPollTime) {
+    label += ` · ${formatAge(Date.now() - state.lastPollTime.getTime())}`;
+  }
+  if (text.textContent !== label) text.textContent = label;
+}
+
+function formatAge(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `${h}h ${min % 60}m ago`;
+  return `${Math.floor(h / 24)}d ago`;
 }
 
 function renderStats(timestamps) {
@@ -882,6 +986,7 @@ function updateTimeElapsed() {
     }
     document.getElementById("stat-refresh-elapsed").innerText = displayStr;
   }
+  updateStatusPill();
 }
 
 function openExportModal() {
@@ -935,15 +1040,34 @@ document.addEventListener("DOMContentLoaded", () => {
   loadStarredKeys();
   loadComparisonState();
   loadConstantsState();
+  loadViewState();
   document.getElementById("toggle-normalize").checked = state.isComparisonNormalized;
   document.getElementById("toggle-constants").checked = state.showConstants;
 
-  // Bind scrolling and resizing
+  initDashboard({ openMetric: openChartModal });
+
+  document.getElementById("view-tabs").addEventListener("click", (e) => {
+    const tab = e.target.closest(".tab");
+    if (tab && tab.dataset.view !== state.activeView) setView(tab.dataset.view);
+  });
+  window.addEventListener("hashchange", () => {
+    const view = window.location.hash.replace("#", "");
+    if (["overview", "explorer"].includes(view) && view !== state.activeView) {
+      setView(view);
+    }
+  });
+  setView(state.activeView, { persist: false });
+
+  // Bind scrolling and resizing (virtual grid belongs to the explorer only)
   let scrollRAFPending = false;
   window.addEventListener(
     "scroll",
     () => {
-      if (state.rawHistory.length > 0 && !scrollRAFPending) {
+      if (
+        state.activeView === "explorer" &&
+        state.rawHistory.length > 0 &&
+        !scrollRAFPending
+      ) {
         scrollRAFPending = true;
         requestAnimationFrame(() => {
           scrollRAFPending = false;
@@ -955,7 +1079,7 @@ document.addEventListener("DOMContentLoaded", () => {
   );
 
   window.addEventListener("resize", () => {
-    if (state.rawHistory.length > 0) {
+    if (state.activeView === "explorer" && state.rawHistory.length > 0) {
       renderChartsGrid();
     }
   });
@@ -1026,80 +1150,91 @@ document.addEventListener("DOMContentLoaded", () => {
     renderChartsGrid();
   });
 
-  // Time range select event
-  document.getElementById("time-range-select").addEventListener("change", (e) => {
-    const val = e.target.value;
-    const customWrap = document.getElementById("custom-hours-wrap");
-    const rangeWrap = document.getElementById("custom-range-wrap");
+  // Time range controls: presets, custom "last N hours", explicit start/end
+  const presetsEl = document.getElementById("range-presets");
+  const customBtn = document.getElementById("range-custom-btn");
+  const customPanel = document.getElementById("range-custom");
+  const customHoursInput = document.getElementById("custom-hours");
+  let customOpen = false;
 
-    if (val === "custom") {
-      customWrap.style.display = "flex";
-      rangeWrap.style.display = "none";
-      document.getElementById("custom-hours").focus();
-      return; // wait for custom input
-    } else if (val === "range") {
-      customWrap.style.display = "none";
-      rangeWrap.style.display = "flex";
+  function syncRangeUI() {
+    let presetMatch = false;
+    presetsEl.querySelectorAll("[data-hours]").forEach((btn) => {
+      const hours = btn.dataset.hours === "all" ? null : parseInt(btn.dataset.hours, 10);
+      const match = state.timeRangeMode === "hours" && hours === state.timeRangeHours;
+      presetMatch = presetMatch || match;
+      btn.classList.toggle("active", !customOpen && match);
+    });
+    customPanel.hidden = !customOpen;
+    customBtn.classList.toggle("active", customOpen || !presetMatch);
+    customBtn.setAttribute("aria-expanded", String(customOpen));
+  }
 
-      // Pre-populate if not already set and we have history
-      if (state.rawHistory.length > 0) {
-        const startInput = document.getElementById("range-start");
-        const endInput = document.getElementById("range-end");
-        if (!startInput.value) {
-          const startDate = new Date(state.rawHistory[0].timestamp);
-          startInput.value = toLocalDateTimeString(startDate);
-        }
-        if (!endInput.value) {
-          const endDate = new Date(state.rawHistory[state.rawHistory.length - 1].timestamp);
-          endInput.value = toLocalDateTimeString(endDate);
-        }
-      }
-
-      // Trigger chart update
-      Object.values(state.chartsInstanceMap).forEach((ch) => ch.destroy());
-      state.chartsInstanceMap = {};
-      fetchHistoryData();
-      return;
-    }
-
-    customWrap.style.display = "none";
-    rangeWrap.style.display = "none";
-    state.timeRangeHours = val ? parseInt(val, 10) : null;
+  function applyTimeRange() {
+    rangeVersion++;
     Object.values(state.chartsInstanceMap).forEach((ch) => ch.destroy());
     state.chartsInstanceMap = {};
+    destroyDashboardCharts();
+    syncRangeUI();
+    updateStatusPill();
     fetchHistoryData();
+  }
+
+  presetsEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-hours]");
+    if (!btn) return;
+    customOpen = false;
+    state.timeRangeMode = "hours";
+    state.timeRangeHours = btn.dataset.hours === "all" ? null : parseInt(btn.dataset.hours, 10);
+    applyTimeRange();
   });
 
-  document.getElementById("custom-hours").addEventListener("change", (e) => {
+  customBtn.addEventListener("click", () => {
+    customOpen = !customOpen;
+    syncRangeUI();
+    if (!customOpen) return;
+
+    // Pre-populate the pickers with the bounds of the data currently shown
+    const startInput = document.getElementById("range-start");
+    const endInput = document.getElementById("range-end");
+    if (state.rawHistory.length > 0) {
+      if (!startInput.value) {
+        startInput.value = toLocalDateTimeString(new Date(state.rawHistory[0].timestamp));
+      }
+      if (!endInput.value) {
+        endInput.value = toLocalDateTimeString(
+          new Date(state.rawHistory[state.rawHistory.length - 1].timestamp)
+        );
+      }
+    }
+    if (!customHoursInput.value && state.timeRangeHours !== null) {
+      customHoursInput.value = state.timeRangeHours;
+    }
+    customHoursInput.focus();
+  });
+
+  customHoursInput.addEventListener("change", (e) => {
     const val = parseInt(e.target.value, 10);
     if (!isNaN(val) && val > 0) {
+      state.timeRangeMode = "hours";
       state.timeRangeHours = val;
-      Object.values(state.chartsInstanceMap).forEach((ch) => ch.destroy());
-      state.chartsInstanceMap = {};
-      fetchHistoryData();
+      applyTimeRange();
     }
   });
 
   function handleRangeInputChange() {
-    Object.values(state.chartsInstanceMap).forEach((ch) => ch.destroy());
-    state.chartsInstanceMap = {};
-    fetchHistoryData();
+    state.timeRangeMode = "range";
+    applyTimeRange();
   }
 
   // Performance: debounce range inputs to avoid chart destruction on every keystroke
   const debouncedRangeChange = debounce(handleRangeInputChange, 500);
-  document
-    .getElementById("range-start")
-    .addEventListener("change", debouncedRangeChange);
-  document
-    .getElementById("range-start")
-    .addEventListener("input", debouncedRangeChange);
-  document
-    .getElementById("range-end")
-    .addEventListener("change", debouncedRangeChange);
-  document
-    .getElementById("range-end")
-    .addEventListener("input", debouncedRangeChange);
+  ["range-start", "range-end"].forEach((id) => {
+    const input = document.getElementById(id);
+    input.addEventListener("change", debouncedRangeChange);
+    input.addEventListener("input", debouncedRangeChange);
+  });
+  syncRangeUI();
 
   // Bind Export Actions
   document.getElementById("export-btn").addEventListener("click", openExportModal);

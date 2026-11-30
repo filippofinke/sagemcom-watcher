@@ -17,6 +17,14 @@ export const state = {
   lastRefreshTime: null, // store last UI refresh timestamp date
   modalRows: [], // array of {key, val} for detailed variable log inspector
   timeRangeHours: 24, // null = all time, number = filter to last N hours
+  timeRangeMode: "hours", // "hours" = last N hours, "range" = explicit start/end inputs
+
+  // Dashboard shell
+  activeView: "overview", // "overview" | "explorer"
+  apiError: false, // last history fetch failed
+  hasFetched: false, // at least one history fetch completed
+  pollIntervalMs: 60000, // typical spacing between recorded points
+  dashboardCharts: {}, // id -> Chart instance (overview view)
 
   // Starred Comparison Dashboard State
   starredKeys: [],
@@ -93,6 +101,30 @@ export function saveComparisonState() {
     );
   } catch (e) {
     console.error("Error saving comparison state:", e);
+  }
+}
+
+const VIEWS = ["overview", "explorer"];
+
+export function loadViewState() {
+  const fromHash = window.location.hash.replace("#", "");
+  if (VIEWS.includes(fromHash)) {
+    state.activeView = fromHash;
+    return;
+  }
+  try {
+    const stored = localStorage.getItem("sagemcom_watcher_view");
+    if (VIEWS.includes(stored)) state.activeView = stored;
+  } catch (e) {
+    console.error("Error loading view state:", e);
+  }
+}
+
+export function saveViewState() {
+  try {
+    localStorage.setItem("sagemcom_watcher_view", state.activeView);
+  } catch (e) {
+    console.error("Error saving view state:", e);
   }
 }
 

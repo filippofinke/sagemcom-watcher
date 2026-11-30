@@ -6,7 +6,6 @@ import logging
 import signal
 import sys
 
-import aiohttp
 from aiohttp import web
 
 from .config import Config
@@ -33,13 +32,7 @@ async def async_main() -> None:
     store = HistoryStore(config.HISTORY_FILE)
     store.load()
 
-    timeout = aiohttp.ClientTimeout(total=120)
-    session = aiohttp.ClientSession(
-        headers={"User-Agent": "Python_Sagemcom"},
-        timeout=timeout,
-    )
-
-    watcher_task = asyncio.create_task(background_watcher(config, store, session))
+    watcher_task = asyncio.create_task(background_watcher(config, store))
 
     app = create_app(config, store)
     runner = web.AppRunner(app)
@@ -69,9 +62,6 @@ async def async_main() -> None:
         watcher_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watcher_task
-
-        logger.info("Closing HTTP session...")
-        await session.close()
 
         logger.info("Cleaning up web server...")
         await runner.cleanup()

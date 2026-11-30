@@ -13,7 +13,7 @@
 - **Background daemon polling** — periodic async polling of router stats.
 - **Smart storage** — a "constant / dynamic" separation algorithm only records changed values to minimize disk usage.
 - **Daily chunking** — splits history into daily JSON files for fast queries.
-- **Embedded web UI** — live interactive dashboard built with `aiohttp` and `Chart.js`.
+- **Embedded web UI** — built with `aiohttp` and `Chart.js`. The **Overview** tab is a dashboard (internet status, throughput, optical signal, memory/CPU, connected devices, interfaces, Wi-Fi, router identity) with a period selector and a live/delayed status indicator; the **Metrics explorer** tab keeps the per-metric charts, search, filters and CSV export.
 - **Docker ready** — deployable via Docker / Docker Compose with persistent data volumes.
 
 ## Prerequisites
@@ -100,6 +100,16 @@ docker compose up -d --build
 ```
 
 History is persisted under `./data` on the host.
+
+### Configuration
+
+The image ships with sensible defaults (`ROUTER_HOST=192.168.1.1`, `ROUTER_USERNAME=admin`, `ROUTER_ENCRYPTION=SHA512`, `WEB_PORT=3456`, `HISTORY_FILE=/app/data/history.json`, `POLL_INTERVAL_SECONDS=60`) and exposes port `3456`. Override any of them with `-e VAR=value`, `--env-file .env` or the optional `.env` read by Docker Compose. Only `ROUTER_PASSWORD` is mandatory.
+
+### Permissions on the mounted data folder
+
+The container starts as root only to `chown` the mounted `/app/data` folder (without following symlinks), then runs the app as the fixed `app` user (`uid:gid 1000:1000`). No PUID/PGID settings are needed or supported. No other path is ever re-owned: if `HISTORY_FILE` points outside `/app/data`, its folder is only checked for write access.
+
+If the mount does not support `chown` (NTFS, SMB, NFS...), make sure the host folder is writable by uid/gid `1000:1000`; the container logs a clear error otherwise. Running with `--user` / `user:` skips the ownership fix, so the mounted folder must already be writable by that user.
 
 ## Development
 

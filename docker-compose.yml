@@ -4,14 +4,12 @@ services:
     container_name: sagemcom-watcher
     ports:
       - "${WEB_PORT:-3456}:${WEB_PORT:-3456}"
+    # Optional: anything not set in .env falls back to the Dockerfile defaults.
+    env_file:
+      - path: .env
+        required: false
     environment:
-      - ROUTER_HOST=${ROUTER_HOST}
-      - ROUTER_USERNAME=${ROUTER_USERNAME}
-      - ROUTER_PASSWORD=${ROUTER_PASSWORD}
-      - ROUTER_ENCRYPTION=${ROUTER_ENCRYPTION}
-      - WEB_PORT=${WEB_PORT}
       - HISTORY_FILE=/app/data/history.json
-      - POLL_INTERVAL_SECONDS=${POLL_INTERVAL_SECONDS}
     volumes:
       - ./data:/app/data
     restart: unless-stopped

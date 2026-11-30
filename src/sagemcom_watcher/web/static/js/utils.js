@@ -64,12 +64,11 @@ export function toLocalDateTimeString(date) {
 }
 
 export function getFilteredHistoryAndIndices() {
-  const selectEl = document.getElementById("time-range-select");
-  const selectVal = selectEl ? selectEl.value : "";
+  const isRange = state.timeRangeMode === "range";
   let timeStartVal = null;
   let timeEndVal = null;
 
-  if (selectVal === "range") {
+  if (isRange) {
     const startInput = document.getElementById("range-start");
     const endInput = document.getElementById("range-end");
     if (startInput && startInput.value) timeStartVal = new Date(startInput.value);
@@ -82,7 +81,7 @@ export function getFilteredHistoryAndIndices() {
   state.rawHistory.forEach((item, idx) => {
     let keep = true;
     const itemTime = new Date(item.timestamp);
-    if (selectVal === "range") {
+    if (isRange) {
       if (timeStartVal && itemTime < timeStartVal) keep = false;
       if (timeEndVal && itemTime > timeEndVal) keep = false;
     } else if (state.timeRangeHours !== null) {
@@ -193,13 +192,22 @@ export function formatUptime(seconds) {
   return parts.join(" ");
 }
 
+export function escapeHtml(value) {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+  );
+}
+
+// Router-provided strings (e.g. DHCP host names) must never be injected as raw HTML.
 export function highlightText(text, search) {
-  if (!search) return text;
+  const safe = escapeHtml(text);
+  if (!search) return safe;
   const regex = new RegExp(
-    `(${search.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&")})`,
+    `(${escapeHtml(search).replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&")})`,
     "gi"
   );
-  return text.replace(regex, '<span class="highlight">$1</span>');
+  return safe.replace(regex, '<span class="highlight">$1</span>');
 }
 
 export function replaceSpecialChars(str) {

@@ -3,66 +3,186 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
     <title>Sagemcom Watcher</title>
-    <meta name="description" content="Minimal Sagemcom router monitoring interface.">
+    <meta name="description" content="Sagemcom router monitoring dashboard.">
     <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel=stylesheet href="/static/css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+    <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
 
-    <div class="main-container">
-        <!-- Controls Header -->
-        <div class="controls-container">
-            <div class="search-wrapper">
-                <input type="text" id="search-bar" class="search-input" placeholder="Filter charts by key...">
+    <header class="app-top">
+        <div class="app-header">
+            <div class="brand">
+                <span class="brand-logo" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="3" y="14" width="18" height="6" rx="2"/>
+                        <path d="M7 17h.01M11 17h.01"/>
+                        <path d="M8.5 10.5a5 5 0 0 1 7 0"/>
+                        <path d="M5.5 7.5a9 9 0 0 1 13 0"/>
+                    </svg>
+                </span>
+                <div class="brand-text">
+                    <span class="brand-name">Sagemcom Watcher</span>
+                    <span class="brand-sub" id="router-subtitle">Router monitoring</span>
+                </div>
             </div>
-            <div class="filter-tags" id="filter-tags">
-                <span class="filter-tag active" data-category="all">All</span>
-                <span class="filter-tag" data-category="system">System</span>
-                <span class="filter-tag" data-category="processors">Processors</span>
-                <span class="filter-tag" data-category="network">Network</span>
-                <span class="filter-tag" data-category="memory">Memory</span>
-                <span class="filter-tag" data-category="sensors">Sensors</span>
-                <span class="filter-tag" data-category="logging">Logging</span>
+
+            <nav class="tabs" id="view-tabs" role="tablist" aria-label="Views">
+                <button class="tab active" role="tab" aria-selected="true" data-view="overview">Overview</button>
+                <button class="tab" role="tab" aria-selected="false" data-view="explorer">Metrics explorer</button>
+            </nav>
+
+            <div class="header-actions">
+                <div class="status-pill" id="status-pill" data-state="loading" role="status">
+                    <span class="status-dot"></span>
+                    <span id="status-text">Connecting…</span>
+                </div>
+                <button class="btn" id="export-btn" title="Export filtered data">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                        <path d="M8 12L3 7h3V1h4v6h3L8 12z"/>
+                        <rect x="2" y="13" width="12" height="2"/>
+                    </svg>
+                    Export
+                </button>
             </div>
-            <!-- Time Range Filter -->
-            <select id="time-range-select" class="time-range-select" title="Time range">
-                <option value="">All Time</option>
-                <option value="1">Last 1 hour</option>
-                <option value="6">Last 6 hours</option>
-                <option value="24" selected>Last 24 hours</option>
-                <option value="72">Last 3 days</option>
-                <option value="168">Last 7 days</option>
-                <option value="custom">Custom Hours…</option>
-                <option value="range">Custom Range…</option>
-            </select>
-            <div class="time-range-custom-wrap" id="custom-hours-wrap" style="display:none;">
-                <input type="number" id="custom-hours" min="1" max="9999" placeholder="hrs">
-                <label for="custom-hours">h</label>
-            </div>
-            <div class="time-range-range-wrap" id="custom-range-wrap" style="display:none;">
-                <label for="range-start">Start:</label>
-                <input type="datetime-local" id="range-start" step="1">
-                <label for="range-end">End:</label>
-                <input type="datetime-local" id="range-end" step="1">
-            </div>
-            <label class="toggle-container">
-                <input type="checkbox" id="toggle-constants" checked>
-                <span>Show Static Fields</span>
-            </label>
-            <!-- Export Button -->
-            <button class="export-btn" id="export-btn" title="Export filtered data">
-                <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M8 12L3 7h3V1h4v6h3L8 12z"/>
-                    <rect x="2" y="13" width="12" height="2"/>
-                </svg>
-                Export
-            </button>
         </div>
 
-        <!-- Main Workspace -->
-        <main class="content-area">
+        <div class="range-bar">
+            <span class="range-label">Period</span>
+            <div class="segmented" id="range-presets" role="group" aria-label="Time range">
+                <button class="seg-btn" data-hours="1">1h</button>
+                <button class="seg-btn" data-hours="6">6h</button>
+                <button class="seg-btn active" data-hours="24">24h</button>
+                <button class="seg-btn" data-hours="72">3d</button>
+                <button class="seg-btn" data-hours="168">7d</button>
+                <button class="seg-btn" data-hours="all">All</button>
+                <button class="seg-btn" id="range-custom-btn" aria-expanded="false" aria-controls="range-custom">Custom</button>
+            </div>
+            <div class="range-custom" id="range-custom" hidden>
+                <label class="field">Last
+                    <input type="number" id="custom-hours" min="1" max="9999" placeholder="hours">
+                    h
+                </label>
+                <span class="range-or">or</span>
+                <label class="field">From
+                    <input type="datetime-local" id="range-start" step="1">
+                </label>
+                <label class="field">To
+                    <input type="datetime-local" id="range-end" step="1">
+                </label>
+            </div>
+        </div>
+    </header>
+
+    <main class="page">
+        <!-- Overview -->
+        <section class="view" id="view-overview">
+            <div class="empty-state" id="overview-empty" hidden>
+                <div class="empty-title">Nothing to show yet</div>
+                <p class="empty-text" id="overview-empty-text"></p>
+            </div>
+
+            <div id="overview-content" hidden>
+                <div class="kpi-grid" id="kpi-grid"></div>
+
+                <div class="panel-grid">
+                    <section class="panel span-8" id="panel-throughput">
+                        <header class="panel-header">
+                            <h2>Internet throughput</h2>
+                            <span class="panel-sub" id="throughput-sub"></span>
+                        </header>
+                        <div class="chart-box"><canvas id="chart-throughput"></canvas></div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-devices">
+                        <header class="panel-header">
+                            <h2>Connected devices</h2>
+                            <span class="panel-sub" id="devices-sub"></span>
+                        </header>
+                        <ul class="device-list scroll" id="devices-list"></ul>
+                    </section>
+
+                    <section class="panel span-4" id="panel-resources">
+                        <header class="panel-header">
+                            <h2>Memory &amp; CPU</h2>
+                            <span class="panel-sub" id="resources-sub"></span>
+                        </header>
+                        <div class="chart-box short"><canvas id="chart-resources"></canvas></div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-optical">
+                        <header class="panel-header">
+                            <h2>Optical signal</h2>
+                            <span class="panel-sub" id="optical-sub"></span>
+                        </header>
+                        <div class="chart-box short"><canvas id="chart-optical"></canvas></div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-devices-chart">
+                        <header class="panel-header">
+                            <h2>Devices over time</h2>
+                            <span class="panel-sub" id="devices-chart-sub"></span>
+                        </header>
+                        <div class="chart-box short"><canvas id="chart-devices-chart"></canvas></div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-interfaces">
+                        <header class="panel-header">
+                            <h2>Interfaces</h2>
+                            <span class="panel-sub">Total traffic since boot</span>
+                        </header>
+                        <div class="table-wrap scroll">
+                            <table class="data-table">
+                                <thead>
+                                    <tr><th>Interface</th><th>Link</th><th class="num">↓ Received</th><th class="num">↑ Sent</th></tr>
+                                </thead>
+                                <tbody id="interfaces-body"></tbody>
+                            </table>
+                        </div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-wifi">
+                        <header class="panel-header">
+                            <h2>Wi-Fi</h2>
+                            <span class="panel-sub">Radios &amp; networks</span>
+                        </header>
+                        <div class="radio-list scroll" id="wifi-list"></div>
+                    </section>
+
+                    <section class="panel span-4" id="panel-info">
+                        <header class="panel-header">
+                            <h2>Router</h2>
+                            <span class="panel-sub">Identity</span>
+                        </header>
+                        <dl class="info-list scroll" id="info-list"></dl>
+                    </section>
+                </div>
+            </div>
+        </section>
+
+        <!-- Metrics explorer -->
+        <section class="view" id="view-explorer" hidden>
+            <div class="explorer-toolbar">
+                <div class="search-wrapper">
+                    <input type="text" id="search-bar" class="search-input" placeholder="Filter charts by key...">
+                </div>
+                <div class="filter-tags" id="filter-tags">
+                    <span class="filter-tag active" data-category="all">All</span>
+                    <span class="filter-tag" data-category="system">System</span>
+                    <span class="filter-tag" data-category="processors">Processors</span>
+                    <span class="filter-tag" data-category="network">Network</span>
+                    <span class="filter-tag" data-category="memory">Memory</span>
+                    <span class="filter-tag" data-category="sensors">Sensors</span>
+                    <span class="filter-tag" data-category="logging">Logging</span>
+                </div>
+                <label class="toggle-container">
+                    <input type="checkbox" id="toggle-constants" checked>
+                    <span>Show Static Fields</span>
+                </label>
+            </div>
+
             <!-- Starred Comparison Dashboard -->
             <section id="starred-section" class="starred-section" style="display: none;">
                 <div class="starred-header">
@@ -71,18 +191,15 @@
                         <span class="starred-count-badge" id="starred-count-badge">0</span>
                     </div>
                     <div class="starred-controls">
-                        <!-- View Toggle -->
                         <div class="view-toggle-group">
                             <button class="view-toggle-btn active" id="view-combined-btn">Combined</button>
                             <button class="view-toggle-btn" id="view-split-btn">Split</button>
                             <button class="view-toggle-btn" id="view-both-btn">Both</button>
                         </div>
-                        <!-- Normalize Y-Axes Toggle -->
-                        <label class="toggle-container" style="margin-left: 0.5rem;">
+                        <label class="toggle-container">
                             <input type="checkbox" id="toggle-normalize" checked>
                             <span>Normalize Y-Axis</span>
                         </label>
-                        <!-- Collapse Dashboard Button -->
                         <button class="collapse-dashboard-btn" id="collapse-dashboard-btn" title="Collapse/Expand Dashboard">
                             <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
                                 <path d="M7.247 11.14 2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z"/>
@@ -90,16 +207,13 @@
                         </button>
                     </div>
                 </div>
-                
+
                 <div class="starred-body" id="starred-body">
-                    <!-- Starred Combined Chart Container -->
                     <div class="comparison-chart-card" id="comparison-chart-card">
                         <div class="comparison-chart-container">
                             <canvas id="comparison-canvas"></canvas>
                         </div>
                     </div>
-                    
-                    <!-- Starred Side-by-Side Grid -->
                     <div class="starred-grid" id="starred-grid"></div>
                 </div>
             </section>
@@ -108,19 +222,17 @@
             <section class="charts-grid" id="charts-grid">
                 <!-- Dynamically populated cards -->
             </section>
-        </main>
-    </div>
+        </section>
+    </main>
 
-    <!-- Sticky Footer -->
-    <footer>
+    <footer class="app-footer">
         <div class="footer-left">
-            <div class="status-indicator"></div>
             <span>Sagemcom Watcher</span>
         </div>
         <div class="footer-right">
-            <span class="footer-stat-clickable" id="footer-btn-logs" title="Inspect latest variables">Logs: <strong id="stat-total-records">0</strong></span>
-            <span>Uptime: <strong id="stat-router-uptime">N/A</strong></span>
-            <span class="footer-stat-clickable" id="footer-btn-poll" title="Inspect latest variables">Last Poll: <strong id="stat-last-poll">N/A</strong> (<span id="stat-time-elapsed">0s ago</span>)</span>
+            <span class="footer-stat-clickable" id="footer-btn-logs" title="Inspect latest variables">Records: <strong id="stat-total-records">0</strong></span>
+            <span>Router uptime: <strong id="stat-router-uptime">N/A</strong></span>
+            <span class="footer-stat-clickable" id="footer-btn-poll" title="Inspect latest variables">Last poll: <strong id="stat-last-poll">N/A</strong> (<span id="stat-time-elapsed">0s ago</span>)</span>
             <span>Refreshed: <strong id="stat-refresh-elapsed">0s ago</strong></span>
         </div>
     </footer>
@@ -143,16 +255,16 @@
 
     <!-- Modal for Full Screen Chart -->
     <div class="modal" id="chart-modal">
-        <div class="modal-card" style="max-width: 90%; width: 90%; height: 85vh;">
+        <div class="modal-card modal-chart">
             <div class="modal-header">
-                <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 0;">
+                <div class="modal-heading">
                     <button class="row-star-btn" id="chart-modal-star-btn" title="Star metric"></button>
-                    <div class="modal-title" id="chart-modal-title" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Metric History</div>
+                    <div class="modal-title ellipsis" id="chart-modal-title">Metric History</div>
                 </div>
                 <button class="close-btn" id="close-chart-modal">Close</button>
             </div>
-            <div class="modal-content" style="display: flex; flex-direction: column; height: calc(100% - 40px); background: var(--bg-color);">
-                <div id="chart-modal-container" style="flex: 1; min-height: 0; position: relative;">
+            <div class="modal-content modal-chart-body">
+                <div id="chart-modal-container">
                     <canvas id="chart-modal-canvas"></canvas>
                 </div>
             </div>
@@ -161,7 +273,7 @@
 
     <!-- Modal for Export Data -->
     <div class="modal" id="export-modal">
-        <div class="modal-card" style="display: flex; flex-direction: column;">
+        <div class="modal-card modal-export">
             <div class="modal-header">
                 <div class="modal-title">Export Filtered Data</div>
                 <button class="close-btn" id="close-export-modal">Close</button>

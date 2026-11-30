@@ -15,24 +15,33 @@ from .utils import flatten_dict
 
 logger = logging.getLogger(__name__)
 
+HTTP_HEADERS = {"User-Agent": "Python_Sagemcom"}
+HTTP_TIMEOUT = aiohttp.ClientTimeout(total=120)
 
-async def fetch_router_info(config: Config, store: HistoryStore, session: aiohttp.ClientSession) -> None:
+
+async def fetch_router_info(config: Config, store: HistoryStore) -> None:
     """Connects to the router, fetches 'Device' data, flattens it, and saves it.
+
+    A dedicated HTTP session is opened for every poll: SagemcomClient closes the
+    session it is given when leaving its ``async with`` block, so a session shared
+    between polls would be unusable after the first one.
 
     Args:
         config: Application configuration.
         store: Storage manager for history records.
-        session: Persistent HTTP session to reuse.
     """
     logger.debug("Querying router at %s...", config.ROUTER_HOST)
     try:
-        async with SagemcomClient(
-            config.ROUTER_HOST,
-            config.ROUTER_USERNAME,
-            config.ROUTER_PASSWORD,
-            config.ROUTER_ENCRYPTION,
-            session=session,
-        ) as client:
+        async with (
+            aiohttp.ClientSession(headers=HTTP_HEADERS, timeout=HTTP_TIMEOUT) as session,
+            SagemcomClient(
+                config.ROUTER_HOST,
+                config.ROUTER_USERNAME,
+                config.ROUTER_PASSWORD,
+                config.ROUTER_ENCRYPTION,
+                session=session,
+            ) as client,
+        ):
             await client.login()
             raw_data = await client.get_value_by_xpath("Device")
             try:
@@ -71,7 +80,7 @@ async def fetch_router_info(config: Config, store: HistoryStore, session: aiohtt
     logger.info("Recorded data point from %s.", config.ROUTER_HOST)
 
 
-async def background_watcher(config: Config, store: HistoryStore, session: aiohttp.ClientSession) -> None:
+async def background_watcher(config: Config, store: HistoryStore) -> None:
     """Periodic background watcher loop to fetch router info.
 
     Runs indefinitely until cancelled.
@@ -79,7 +88,6 @@ async def background_watcher(config: Config, store: HistoryStore, session: aioht
     Args:
         config: Application configuration.
         store: Storage manager for history records.
-        session: Persistent HTTP session to reuse.
     """
     logger.info(
         "Starting background watcher loop (polling every %.1fs)...",
@@ -88,7 +96,7 @@ async def background_watcher(config: Config, store: HistoryStore, session: aioht
     while True:
         start_time = time.time()
         try:
-            await fetch_router_info(config, store, session)
+            await fetch_router_info(config, store)
         except Exception as e:
             logger.error("Exception in background watcher loop: %s", e, exc_info=True)
 

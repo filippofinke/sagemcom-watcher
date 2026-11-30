@@ -17,9 +17,11 @@ import {
 const syncedCrosshairPlugin = {
   id: "syncedCrosshair",
   afterDraw(chart) {
+    const labels = chart.data.labels;
     if (
+      !labels ||
       state.globalCrosshairIndex < 0 ||
-      state.globalCrosshairIndex >= chart.data.labels.length
+      state.globalCrosshairIndex >= labels.length
     ) {
       return;
     }
